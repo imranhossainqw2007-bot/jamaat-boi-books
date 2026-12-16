@@ -63,7 +63,7 @@
   const OCT = '<svg viewBox="0 0 34 34"><path d="M11 2h12l9 9v12l-9 9H11l-9-9V11z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
   /* ---------------- ডেটা সংরক্ষণ ---------------- */
-  const DEF = { onboarded: false, role: null, level: 'edu', name: '', dark: false, fs: 1, read: {}, partRead: {}, bm: {}, notes: {}, last: {}, dl: {}, ayat: {}, ampara: {}, recent: [], readerNight: false, catVer: 0 };
+  const DEF = { ar: 1, hideBn: false, onboarded: false, role: null, level: 'edu', name: '', dark: false, fs: 1, read: {}, partRead: {}, bm: {}, notes: {}, last: {}, dl: {}, ayat: {}, ampara: {}, recent: [], readerNight: false, catVer: 0 };
   let S;
   try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('ip_state') || '{}')); } catch (e) { S = Object.assign({}, DEF); }
   let saveT = 0;
@@ -219,7 +219,7 @@
     return false;
   }
   window.__back = () => (back() ? 'handled' : 'exit');
-  function setTab(t) { if (stack.length) { stack.forEach((s) => s.cleanup && s.cleanup()); stack.length = 0; } tab = t; render(false); }
+  function setTab(t) { if (stack.length) { stack.forEach((s) => s.cleanup && s.cleanup()); stack.length = 0; } if (t === tab && !stack.length) { const sc = $('.screen .scroll'); if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' }); } tab = t; render('tab'); }
   const scrolls = {};
   const keyOf = (s) => s.name + ':' + JSON.stringify(s.params || {});
   function saveScroll() { const sc = $('.screen .scroll'); if (sc) scrolls[keyOf(cur())] = sc.scrollTop; }
@@ -229,14 +229,18 @@
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
   Bridge.on('toast', (m) => toast(m && m.m ? m.m : m));
   function openSheet(html, mount) {
-    closeSheet();
+    $$('.sheet-bg').forEach((x) => x.remove());
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
     bg.addEventListener('click', (e) => { if (e.target === bg) closeSheet(); });
     $('#app').appendChild(bg);
     if (mount) mount(bg);
   }
-  function closeSheet() { const s = $('.sheet-bg'); if (s) { s.remove(); return true; } return false; }
+  function closeSheet(instant) {
+    const s = $('.sheet-bg:not(.closing)'); if (!s) return false;
+    if (instant) { s.remove(); return true; }
+    s.classList.add('closing'); setTimeout(() => s.remove(), 220); return true;
+  }
 
   /* ---------------- ছোট অংশ ---------------- */
   const PAL = [['#1E7A45', '#14532F'], ['#2F5D8C', '#1E3F61'], ['#8A4B2A', '#5E3119'], ['#5B3A82', '#3D2659'], ['#1F6F78', '#134A50'], ['#9A6A12', '#6B490A'], ['#7A2E3B', '#521E27']];
@@ -349,8 +353,9 @@
         <div class="sec-title"><h2>পাঠ্যসূচি</h2><button class="icon-btn" style="background:var(--green);color:#fff;width:38px;height:38px" data-act="allbooks" aria-label="বই খুঁজুন">${ic('search', 2.2)}</button></div>
         <div class="grid3">${tiles.map((t) => `<button class="tile" data-act="${t.a}"><span class="ic" style="background:${t.bg};color:${t.fg}">${ic(t.i)}</span>${t.t}</button>`).join('')}</div>
         ${prog.total ? `<button class="card" style="display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;text-align:left" data-act="syllabus"><div style="flex:1"><div style="font-weight:600">${esc(C.sections.find((s) => s.key === roleSection()).name)}</div><div class="bar-prog" style="margin-top:8px"><i style="width:${prog.done * 100 / prog.total}%"></i></div><div class="muted" style="font-size:.78em;margin-top:5px">${bn(prog.total)}টির মধ্যে ${bn(prog.done)}টি বই পড়া শেষ</div></div><span style="color:var(--ink3);width:20px">${ic('chev')}</span></button>` : ''}
-        <div class="sec-title"><h2>ইসলামী আন্দোলনকে বুঝতে<span class="sub">প্রথমে এই ১০টি বই পড়ুন</span></h2><button class="link" data-act="keybooks">সব দেখুন</button></div>
-        <div class="hscroll">${key.map(bookCard).join('')}</div>
+        <div class="sec-title"><h2>ইসলামী আন্দোলনকে বুঝতে<span class="sub">প্রথমে এই ১০টি বই পড়ুন</span></h2><button class="link" data-act="keybooks">আরো দেখুন</button></div>
+        <div class="grid2">${key.slice(0, 4).map(bookCard).join('')}</div>
+        <button class="btn soft block mt" data-act="keybooks">বাকি ৬টি বই দেখুন</button>
       </div>`;
   };
   SCREENS.home.mount = (el) => {
@@ -534,6 +539,45 @@
   };
 
   /* ---------- আয়াত, আমপারা, শব্দকোষ ---------- */
+  /* ---------- কুরআনের লেখা (বান্ডেল + দরকারে নেট থেকে) ---------- */
+  let Q = null;
+  async function loadQuran() {
+    if (Q) return Q;
+    try { Q = await (await fetch('data/quran.json')).json(); } catch (e) { Q = { s: {}, a: {}, names: {} }; }
+    Q.s = Q.s || {}; Q.a = Q.a || {}; Q.names = Q.names || {};
+    return Q;
+  }
+  const stripBism = (t, sn, n) => {
+    if (sn === 1 || sn === 9 || n !== 1) return t;
+    const w = t.split(' '); return (w.length > 4 && /^بِ?سْمِ|^بسم/.test(w[0])) ? w.slice(4).join(' ') : t;
+  };
+  async function surahData(sn) {
+    await loadQuran();
+    if (Q.s[sn]) return Q.s[sn];
+    const ck = 'ip_q_' + sn;
+    try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c) { Q.s[sn] = c.v; if (c.name) Q.names[sn] = c.name; return c.v; } } catch (e) {}
+    const txt = await Bridge.fetchText(C.quranApi + sn + '/editions/quran-uthmani,bn.bengali');
+    const d = JSON.parse(txt).data; const ar = d.find((x) => x.edition.identifier === 'quran-uthmani'); const tr = d.find((x) => x.edition.identifier === 'bn.bengali');
+    if (!ar || !tr || ar.ayahs.length !== tr.ayahs.length) throw new Error('bad');
+    const v = ar.ayahs.map((x, i) => [stripBism(x.text, sn, x.numberInSurah), tr.ayahs[i].text]);
+    Q.s[sn] = v; Q.names[sn] = ar.name;
+    try { localStorage.setItem(ck, JSON.stringify({ v, name: ar.name })); } catch (e) {}
+    return v;
+  }
+  async function verses(sn, from, to) {
+    await loadQuran();
+    const out = []; let miss = false;
+    for (let n = from; n <= to; n++) { const k = sn + ':' + n; if (Q.a[k]) out.push([n].concat(Q.a[k])); else miss = true; }
+    if (!miss) return out;
+    const all = await surahData(sn);
+    return all.slice(from - 1, to).map((v, i) => [from + i].concat(v));
+  }
+  const refLabel = (x) => `${C.surahNames[x[1]] || 'সূরা ' + bn(x[1])} ${bn(x[2])}${x[3] !== x[2] ? '–' + bn(x[3]) : ''}`;
+  const verseHtml = (n, ar, tr) => `<div class="verse"><div class="vh"><span class="oct">${OCT}<b>${bn(n)}</b></span></div><p class="ar" dir="rtl" lang="ar">${esc(ar)}</p>${S.hideBn ? '' : `<p class="tr">${esc(tr)}</p>`}</div>`;
+  const loadingBox = () => `<div class="center" style="padding:40px 0"><div class="spin dark" style="margin:0 auto 12px"></div><span class="muted">লোড হচ্ছে…</span></div>`;
+  const qFail = () => `<div class="upcoming-box">${ic('cloud')}<div>লেখাটা লোড করা যায়নি। প্রথমবার দেখার জন্য নেট সংযোগ লাগবে, একবার দেখলে পরে নেট ছাড়াই দেখাবে।</div></div>`;
+  const textBtn = `<button class="icon-btn" data-act="qset" aria-label="লেখার সাইজ">${ic('text')}</button>`;
+
   SCREENS.ayat = () => {
     const all = []; C.ayat.forEach((t, ti) => t.items.forEach((x, xi) => all.push(ti + '-' + xi)));
     const done = all.filter((k) => S.ayat[k]).length;
@@ -541,20 +585,48 @@
       <div class="prog">${ring(done / all.length)}<div><div class="t">${bn(done)}টি মুখস্থ হয়েছে</div><div class="d">${bn(all.length)}টি আয়াত/অংশ · ${esc(C.ayatSource)}</div></div></div>
       ${C.ayat.map((t, ti) => {
         const d = t.items.filter((x, xi) => S.ayat[ti + '-' + xi]).length;
-        return `<div class="exp ${cur().params.open === ti ? 'open' : ''}"><button class="exp-h" data-act="exp"><span class="oct">${OCT}<b>${ic(t.icon, 2).replace('<svg', '<svg style="width:16px;height:16px;position:relative"')}</b></span><span class="tt">${esc(t.topic)}<br><span class="muted" style="font-size:.8em;font-weight:400">${bn(t.items.length)}টি · ${bn(d)}টি মুখস্থ</span></span><span class="chev">${ic('down')}</span></button>
-          <div class="exp-b">${t.items.map((x, xi) => `<div class="ay-item"><div class="tt">${x[0] ? esc(x[0]) + `<small>${esc(x[1])}</small>` : esc(x[1])}</div><span class="tick ${S.ayat[ti + '-' + xi] ? 'on' : ''}" data-act="aytick" data-id="${ti}-${xi}" role="checkbox" aria-checked="${!!S.ayat[ti + '-' + xi]}">${ic('check', 3)}</span></div>`).join('')}</div></div>`;
+        return `<div class="exp"><button class="exp-h" data-act="exp"><span class="oct">${OCT}<b>${ic(t.icon, 2).replace('<svg', '<svg style="width:16px;height:16px;position:relative"')}</b></span><span class="tt">${esc(t.topic)}<br><span class="muted" style="font-size:.8em;font-weight:400">${bn(t.items.length)}টি · ${bn(d)}টি মুখস্থ</span></span><span class="chev">${ic('down')}</span></button>
+          <div class="exp-b">${t.items.map((x, xi) => `<div class="ay-item" data-act="ayah" data-id="${ti}-${xi}" role="button"><div class="tt">${x[0] ? esc(x[0]) + `<small>${esc(refLabel(x))}</small>` : esc(refLabel(x))}</div><span class="tick ${S.ayat[ti + '-' + xi] ? 'on' : ''}" data-act="aytick" data-id="${ti}-${xi}" role="checkbox" aria-checked="${!!S.ayat[ti + '-' + xi]}">${ic('check', 3)}</span><span class="chev-s">${ic('chev')}</span></div>`).join('')}</div></div>`;
       }).join('')}
-      <div class="infobox mt">আয়াতগুলার আরবি লেখা ও বাংলা অর্থ পরের আপডেটে যোগ হবে, ইনশাআল্লাহ। এখন নিজের কুরআন থেকে মিলিয়ে মুখস্থ করে টিক দিন।</div></div>`;
+      <p class="muted center" style="font-size:.74em;margin-top:14px">${esc(C.quranSource)}</p></div>`;
   };
+  SCREENS.ayah = () => {
+    const [ti, xi] = String(cur().params.id).split('-').map(Number); const t = C.ayat[ti]; const x = t.items[xi]; const k = ti + '-' + xi;
+    return bar(x[0] || t.topic, textBtn) + `<div class="scroll">
+      <div class="qhead"><span class="tag">${esc(t.topic)}</span><h2>${esc(x[0] || refLabel(x))}</h2><span class="muted">${esc(refLabel(x))}</span></div>
+      <div id="qv">${loadingBox()}</div>
+      <button class="btn ${S.ayat[k] ? 'soft' : 'primary'} block mt" data-act="aytick" data-id="${k}">${ic('check')}${S.ayat[k] ? 'মুখস্থ হয়েছে' : 'মুখস্থ হলে চাপুন'}</button>
+      <p class="muted center" style="font-size:.74em;margin-top:14px">${esc(C.quranSource)}</p></div>`;
+  };
+  SCREENS.ayah.mount = (el) => {
+    const [ti, xi] = String(cur().params.id).split('-').map(Number); const x = C.ayat[ti].items[xi];
+    verses(x[1], x[2], x[3]).then((v) => { const b2 = $('#qv', el); if (b2) b2.innerHTML = v.map((r) => verseHtml(r[0], r[1], r[2])).join(''); })
+      .catch(() => { const b2 = $('#qv', el); if (b2) b2.innerHTML = qFail(); });
+  };
+
   SCREENS.ampara = () => {
-    const done = C.ampara.filter((s) => S.ampara[s[0]]).length;
+    const done = C.ampara.filter((s2) => S.ampara[s2[0]]).length;
     const tgt = C.amparaTarget;
     return bar('আমপারার ২৫ সূরা') + `<div class="scroll">
       <div class="prog" style="background:#9A6A12">${ring(Math.min(1, done / tgt))}<div><div class="t">${bn(done)}টি সূরা মুখস্থ হয়েছে</div><div class="d">লক্ষ্য: আমপারা থেকে ${bn(tgt)}টি সূরা অর্থসহ শুদ্ধভাবে মুখস্থ (রুকন সিলেবাস)</div></div></div>
       ${B[C.amparaBook] ? `<button class="row" data-act="book" data-id="${C.amparaBook}"><span class="num" style="background:var(--goldBg);color:var(--gold)">${ic('book').replace('<svg', '<svg style="width:18px;height:18px"')}</span><div class="info"><div class="tt">আমপারার তাফসীর পড়ুন</div><div class="au">${esc(B[C.amparaBook].title)}</div></div><span style="width:18px;color:var(--ink3)">${ic('chev')}</span></button>` : ''}
-      <div class="group-h">আমপারার সূরাসমূহ</div>
-      <div class="list">${C.ampara.map((s) => `<div class="li"><span class="oct">${OCT}<b>${bn(s[0])}</b></span><span class="tt">সূরা ${esc(s[1])}<br><span class="muted" style="font-size:.8em">${bn(s[2])} আয়াত</span></span><span class="tick ${S.ampara[s[0]] ? 'on' : ''}" data-act="amtick" data-id="${s[0]}" role="checkbox" aria-checked="${!!S.ampara[s[0]]}" aria-label="মুখস্থ হয়েছে">${ic('check', 3)}</span></div>`).join('')}</div>
-      <div class="infobox">সূরাগুলার আরবি লেখা ও অর্থ পরের আপডেটে যোগ হবে, ইনশাআল্লাহ।</div></div>`;
+      <div class="group-h">আমপারার সূরাসমূহ · চাপ দিলে আরবি ও অর্থ খুলবে</div>
+      <div class="list">${C.ampara.map((s2) => `<div class="li" data-act="surah" data-id="${s2[0]}" role="button"><span class="oct">${OCT}<b>${bn(s2[0])}</b></span><span class="tt">সূরা ${esc(s2[1])}<br><span class="muted" style="font-size:.8em">${bn(s2[2])} আয়াত</span></span><span class="tick ${S.ampara[s2[0]] ? 'on' : ''}" data-act="amtick" data-id="${s2[0]}" role="checkbox" aria-checked="${!!S.ampara[s2[0]]}" aria-label="মুখস্থ হয়েছে">${ic('check', 3)}</span></div>`).join('')}</div>
+      <p class="muted center" style="font-size:.74em;margin-top:6px">${esc(C.quranSource)}</p></div>`;
+  };
+  SCREENS.surah = () => {
+    const sn = Number(cur().params.id); const meta = C.ampara.find((x) => x[0] === sn) || [sn, '', 0];
+    return bar('সূরা ' + meta[1], textBtn) + `<div class="scroll">
+      <div class="qhead"><span class="oct big">${OCT}<b>${bn(sn)}</b></span><h2>সূরা ${esc(meta[1])}</h2><span class="muted">${bn(meta[2])} আয়াত</span><p class="ar" dir="rtl" id="sname" style="text-align:center;margin:6px 0 0;font-size:calc(22px * var(--ar))"></p></div>
+      ${sn !== 9 ? `<p class="ar bism" dir="rtl" lang="ar">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</p>` : ''}
+      <div id="qv">${loadingBox()}</div>
+      <button class="btn ${S.ampara[sn] ? 'soft' : 'primary'} block mt" data-act="amtick" data-id="${sn}">${ic('check')}${S.ampara[sn] ? 'মুখস্থ হয়েছে' : 'মুখস্থ হলে চাপুন'}</button>
+      <p class="muted center" style="font-size:.74em;margin-top:14px">${esc(C.quranSource)}</p></div>`;
+  };
+  SCREENS.surah.mount = (el) => {
+    const sn = Number(cur().params.id);
+    surahData(sn).then((v) => { const b2 = $('#qv', el); if (b2) b2.innerHTML = v.map((r, i) => verseHtml(i + 1, r[0], r[1])).join(''); const nm = $('#sname', el); if (nm && Q.names[sn]) nm.textContent = Q.names[sn]; })
+      .catch(() => { const b2 = $('#qv', el); if (b2) b2.innerHTML = qFail(); });
   };
   SCREENS.glossary = () => {
     const cat = cur().params.cat || 'সব'; const q = cur().params.q || '';
@@ -608,105 +680,195 @@
   };
   SCREENS.reader.mount = (el, entry) => {
     const { id, p } = entry.params; const b = B[id]; const part = b.parts[p]; const asset = part.asset;
-    const R = entry.R = { zoom: 1, pages: [], doc: null, cur: 1, alive: true };
-    entry.cleanup = () => { R.alive = false; try { R.obs && R.obs.disconnect(); } catch (e) {} try { R.doc && R.doc.destroy(); } catch (e) {} };
+    const R = entry.R = { zoom: 1, pages: [], cur: 1, alive: true, n: 0 };
+    entry.cleanup = () => { R.alive = false; try { R.obs && R.obs.disconnect(); } catch (e) {} };
     const box = $('#pages', el); const rd = $('.reader', el);
     const fail = (m) => { box.innerHTML = `<div class="rload"><span>${esc(m)}</span></div>`; };
     const size = Bridge.fileSize(asset);
     if (size <= 0) return fail('ফাইলটা ফোনে পাওয়া যায়নি। আবার ডাউনলোড করুন।');
     if (part.size && size !== part.size) return fail('ফাইলটা অসম্পূর্ণ। মুছে আবার ডাউনলোড করুন।');
+    const PAD_T = 70, PAD_B = 90, GAP = 10;
+    const zoomer = document.createElement('div'); zoomer.className = 'zoomer';
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     (async () => {
-      let pdfjs;
-      try { pdfjs = await import(new URL('pdfjs/pdf.min.js', document.baseURI).href); } catch (e) { return fail('রিডার চালু করা গেল না'); }
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.js', document.baseURI).href;
-      const tr = new pdfjs.PDFDataRangeTransport(size, null);
-      tr.requestDataRange = (begin, end) => {
-        setTimeout(() => {
-          if (!R.alive) return;
-          try {
-            const b64 = Bridge.readRange(asset, begin, Math.min(end, size));
-            const bin = atob(b64); const u = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-            tr.onDataRange(begin, u);
-          } catch (e) { console.error(e); }
-        }, 0);
-      };
-      try {
-        R.doc = await pdfjs.getDocument({ range: tr, length: size, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144, isEvalSupported: false }).promise;
-      } catch (e) { return fail('বইটা খোলা গেল না। ফাইলটা নষ্ট হতে পারে — মুছে আবার ডাউনলোড করুন।'); }
+      let info;
+      try { info = JSON.parse(await Bridge.pdfInfo(asset) || 'null'); } catch (e) { info = null; }
       if (!R.alive) return;
-      const n = R.doc.numPages;
-      const first = await R.doc.getPage(1); const vp = first.getViewport({ scale: 1 }); R.ratio = vp.height / vp.width;
-      box.innerHTML = '';
-      for (let i = 1; i <= n; i++) { const d = document.createElement('div'); d.className = 'page'; d.dataset.n = i; d.innerHTML = `<span class="pn">${bn(i)}</span>`; box.appendChild(d); R.pages.push(d); }
-      R.n = n; layout();
-      R.obs = new IntersectionObserver((ents) => ents.forEach((en) => { const pg = Number(en.target.dataset.n); if (en.isIntersecting) draw(pg); else free(pg); }), { root: box, rootMargin: '1200px 0px' });
+      if (!info || !info.n) return fail('বইটা খোলা গেল না। ফাইলটা নষ্ট হতে পারে — মুছে আবার ডাউনলোড করুন।');
+      R.n = info.n; R.sizes = info.sizes;
+      box.innerHTML = ''; box.appendChild(zoomer);
+      zoomer.style.padding = `${PAD_T}px 0 ${PAD_B}px`;
+      for (let i = 0; i < R.n; i++) {
+        const d = document.createElement('div'); d.className = 'page'; d.dataset.i = i;
+        d.innerHTML = `<span class="pn">${bn(i + 1)}</span>`;
+        zoomer.appendChild(d); R.pages.push(d);
+      }
+      layout();
+      R.obs = new IntersectionObserver((ents) => ents.forEach((en) => { const i = Number(en.target.dataset.i); if (en.isIntersecting) show(i); else hide(i); }), { root: box, rootMargin: '1400px 600px' });
       R.pages.forEach((d) => R.obs.observe(d));
-      const start = Math.min(n, S.last[asset] || 1);
-      if (start > 1) { box.scrollTop = R.pages[start - 1].offsetTop - 70; toast(`পাতা ${bn(start)} থেকে শুরু`); }
+      const start = Math.min(R.n, S.last[asset] || 1);
+      if (start > 1) { box.scrollTop = R.pages[start - 1].offsetTop - PAD_T + 4; toast(`পাতা ${bn(start)} থেকে শুরু`); }
       setLabel(start);
-      let st;
-      box.addEventListener('scroll', () => { clearTimeout(st); st = setTimeout(track, 120); }, { passive: true });
-      let tx = 0, ty = 0, tt = 0;
-      box.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; tt = Date.now(); }, { passive: true });
-      box.addEventListener('touchend', (e) => { const t = e.changedTouches[0]; if (Math.abs(t.clientX - tx) < 8 && Math.abs(t.clientY - ty) < 8 && Date.now() - tt < 300) rd.classList.toggle('hide-ui'); }, { passive: true });
-      box.addEventListener('click', (e) => { if (!('ontouchstart' in window)) rd.classList.toggle('hide-ui'); });
-      // সাম্প্রতিক তালিকা
+      let st; box.addEventListener('scroll', () => { clearTimeout(st); st = setTimeout(track, 100); }, { passive: true });
+      gestures();
       S.recent = [{ id, p, ts: Date.now() }].concat(S.recent.filter((r) => r.id !== id)).slice(0, 10); save();
     })();
+
+    function baseW() { return Math.min(box.clientWidth, 900) - 12; }
     function layout() {
-      const W = Math.min(box.clientWidth, 900) - 12;
-      const w = Math.round(W * R.zoom); const h = Math.round(w * R.ratio);
-      R.pages.forEach((d) => { d.style.width = w + 'px'; d.style.height = h + 'px'; const c = d.querySelector('canvas'); if (c) { c.remove(); d.dataset.r = ''; } });
-      R.pages.forEach((d) => { if (d.getBoundingClientRect().bottom > -1200 && d.getBoundingClientRect().top < box.clientHeight + 1200) draw(Number(d.dataset.n)); });
+      const w = Math.round(baseW() * R.zoom);
+      zoomer.style.width = Math.max(box.clientWidth, w + 12) + 'px';
+      R.pages.forEach((d, i) => {
+        const sz = R.sizes[i] || R.sizes[0];
+        d.style.width = w + 'px'; d.style.height = Math.round(w * sz[1] / sz[0]) + 'px';
+        const img = d.querySelector('img'); if (img && Number(img.dataset.w) < want(w) * 0.8) { img.remove(); d.classList.remove('ok'); }
+      });
     }
-    R.layout = layout;
-    async function draw(n) {
-      const d = R.pages[n - 1]; if (!d || d.dataset.r === String(R.zoom) || d.dataset.busy) return;
-      d.dataset.busy = '1';
-      try {
-        const page = await R.doc.getPage(n); if (!R.alive) return;
-        const cssW = d.clientWidth; const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const v1 = page.getViewport({ scale: 1 }); const vp = page.getViewport({ scale: cssW * dpr / v1.width });
-        const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-        d.style.height = Math.round(cssW * v1.height / v1.width) + 'px';
-        await page.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp }).promise;
+    // কত পিক্সেলে আঁকা হবে (ধাপে ধাপে, যাতে বারবার নতুন করে আঁকতে না হয়)
+    function want(cssW) { const px = cssW * dpr; const cap = R.zoom > 1 ? 2400 : 1600; return Math.min(cap, Math.ceil(px / 200) * 200); }
+    function show(i) {
+      const d = R.pages[i]; if (!d || d.querySelector('img') || d.dataset.busy) return;
+      const w = want(d.clientWidth); d.dataset.busy = '1';
+      Bridge.pageSrc(asset, i, w).then((src) => {
         if (!R.alive) return;
-        const old = d.querySelector('canvas'); if (old) old.remove();
-        d.appendChild(c); d.dataset.r = String(R.zoom);
-      } catch (e) { /* বাতিল */ } finally { delete d.dataset.busy; }
+        const img = new Image(); img.decoding = 'async'; img.alt = ''; img.dataset.w = w;
+        img.onload = () => { delete d.dataset.busy; if (!d.isConnected) return; const old = d.querySelector('img'); if (old) old.remove(); d.appendChild(img); d.classList.add('ok'); };
+        img.onerror = () => { delete d.dataset.busy; d.classList.add('err'); };
+        img.src = src;
+      }).catch(() => { delete d.dataset.busy; });
     }
-    function free(n) { const d = R.pages[n - 1]; if (!d) return; const c = d.querySelector('canvas'); if (c) { c.width = 0; c.height = 0; c.remove(); } d.dataset.r = ''; }
+    function hide(i) { const d = R.pages[i]; if (!d) return; const img = d.querySelector('img'); if (img) { img.src = ''; img.remove(); } d.classList.remove('ok'); }
+    function refreshVisible() {
+      const top = box.scrollTop - 1400, bot = box.scrollTop + box.clientHeight + 1400;
+      R.pages.forEach((d, i) => { if (d.offsetTop + d.offsetHeight > top && d.offsetTop < bot) show(i); });
+    }
     function track() {
-      const mid = box.scrollTop + box.clientHeight / 3; let cur = 1;
-      for (let i = 0; i < R.pages.length; i++) { if (R.pages[i].offsetTop <= mid) cur = i + 1; else break; }
-      setLabel(cur);
+      const mid = box.scrollTop + box.clientHeight / 3; let c = 1;
+      for (let i = 0; i < R.pages.length; i++) { if (R.pages[i].offsetTop <= mid) c = i + 1; else break; }
+      setLabel(c);
     }
     function setLabel(c) { R.cur = c; const l = $('#pgl', el); if (l) l.textContent = `পাতা ${bn(c)} / ${bn(R.n || 0)}`; if (c !== S.last[asset]) { S.last[asset] = c; save(); } }
-    R.goto = (pg) => { pg = Math.max(1, Math.min(R.n, pg)); box.scrollTop = R.pages[pg - 1].offsetTop - 70; setLabel(pg); };
-    R.setZoom = (dir) => {
-      const Z = [1, 1.4, 2, 2.8]; let i = Z.indexOf(R.zoom); i = Math.max(0, Math.min(Z.length - 1, i + dir));
-      if (Z[i] === R.zoom) return; const keep = R.cur; R.zoom = Z[i]; layout(); R.goto(keep);
-    };
+    R.goto = (pg) => { pg = Math.max(1, Math.min(R.n, pg)); box.scrollTop = R.pages[pg - 1].offsetTop - PAD_T + 4; setLabel(pg); };
+
+    // জুম: নির্দিষ্ট বিন্দু ঠিক রেখে বড়/ছোট করা
+    function zoomTo(z, cx, cy, animate) {
+      z = Math.max(1, Math.min(4, z)); const f = z / R.zoom; if (Math.abs(f - 1) < 0.01) return;
+      const rect = box.getBoundingClientRect();
+      const px = box.scrollLeft + (cx - rect.left), py = box.scrollTop + (cy - rect.top);
+      const commit = () => {
+        zoomer.style.transition = ''; zoomer.style.transform = '';
+        R.zoom = z; layout();
+        box.scrollLeft = px * f - (cx - rect.left);
+        box.scrollTop = (py - PAD_T) * f + PAD_T - (cy - rect.top);
+        refreshVisible(); track();
+      };
+      if (animate) {
+        zoomer.style.transformOrigin = `${px}px ${py}px`;
+        zoomer.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)';
+        zoomer.style.transform = `scale(${f})`;
+        setTimeout(commit, 220);
+      } else commit();
+    }
+    R.setZoom = (dir) => { const r = box.getBoundingClientRect(); zoomTo(dir > 0 ? R.zoom * 1.5 : R.zoom / 1.5, r.left + r.width / 2, r.top + r.height / 2, true); };
+
+    function gestures() {
+      let pinch = null, tap = null, lastTap = 0, tapTimer = 0;
+      const dist = (a, b2) => Math.hypot(a.clientX - b2.clientX, a.clientY - b2.clientY);
+      box.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          const [a, b2] = e.touches; const cx = (a.clientX + b2.clientX) / 2, cy = (a.clientY + b2.clientY) / 2;
+          const rect = box.getBoundingClientRect();
+          pinch = { d0: dist(a, b2), z0: R.zoom, cx, cy, s: 1, px: box.scrollLeft + cx - rect.left, py: box.scrollTop + cy - rect.top };
+          zoomer.style.transformOrigin = `${pinch.px}px ${pinch.py}px`; zoomer.style.transition = 'none'; tap = null;
+        } else if (e.touches.length === 1) {
+          tap = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+        }
+      }, { passive: true });
+      box.addEventListener('touchmove', (e) => {
+        if (pinch && e.touches.length === 2) {
+          e.preventDefault();
+          const z = Math.max(0.8, Math.min(4.5, pinch.z0 * dist(e.touches[0], e.touches[1]) / pinch.d0));
+          pinch.s = z / pinch.z0; zoomer.style.transform = `scale(${pinch.s})`;
+        } else if (tap && e.touches.length === 1 && (Math.abs(e.touches[0].clientX - tap.x) > 10 || Math.abs(e.touches[0].clientY - tap.y) > 10)) tap = null;
+      }, { passive: false });
+      box.addEventListener('touchend', (e) => {
+        if (pinch && e.touches.length < 2) {
+          const pz = pinch; pinch = null;
+          let z = Math.max(1, Math.min(4, pz.z0 * pz.s));
+          if (z < 1.05) z = 1;
+          const f = z / R.zoom;
+          if (Math.abs(f - 1) < 0.01) { zoomer.style.transition = 'transform .2s ease'; zoomer.style.transform = ''; return; }
+          const rect = box.getBoundingClientRect();
+          zoomer.style.transform = ''; R.zoom = z; layout();
+          box.scrollLeft = pz.px * f - (pz.cx - rect.left);
+          box.scrollTop = (pz.py - PAD_T) * f + PAD_T - (pz.cy - rect.top);
+          refreshVisible(); track(); tap = null; return;
+        }
+        if (tap && Date.now() - tap.t < 280) {
+          const now = Date.now(); const x = tap.x, y = tap.y;
+          if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; zoomTo(R.zoom > 1.2 ? 1 : 2.2, x, y, true); }
+          else { lastTap = now; tapTimer = setTimeout(() => rd.classList.toggle('hide-ui'), 300); }
+        }
+        tap = null;
+      });
+      box.addEventListener('click', () => { if (!('ontouchstart' in window)) rd.classList.toggle('hide-ui'); });
+    }
   };
 
   /* ---------------- রেন্ডার ---------------- */
-  function render(isBack) {
+  function render(dir) {
+    if (dir === true) dir = 'back'; else if (dir === false || dir == null) dir = 'fwd';
     const app = $('#app');
     const entry = cur();
     const name = S.onboarded ? entry.name : 'onboard';
     const fn = SCREENS[name] || SCREENS.home;
     const isRoot = !stack.length && ROOTS.includes(name);
-    $$('.screen', app).forEach((s) => s.remove());
-    closeSheet();
+    const old = $$('.screen', app);
+    closeSheet(true);
     const el = document.createElement('div');
-    el.className = 'screen' + (isBack ? ' back' : '') + (isRoot ? ' has-nav' : '');
+    el.className = 'screen' + (isRoot ? ' has-nav' : '');
     el.innerHTML = fn() + (isRoot ? navBar() : '');
-    app.appendChild(el);
+    if (dir === 'back') app.insertBefore(el, app.firstChild); else app.appendChild(el);
+    const done = (o) => { o.classList.add('gone'); setTimeout(() => o.remove(), 340); };
+    if (dir === 'fwd') { el.classList.add('enter'); old.forEach((o) => { o.classList.remove('enter', 'enter-back', 'fade-in'); o.classList.add('leave'); done(o); }); }
+    else if (dir === 'back') { el.classList.add('enter-back'); old.forEach((o) => { o.classList.remove('enter', 'enter-back', 'fade-in'); o.classList.add('leave-back'); done(o); }); }
+    else if (dir === 'tab') { el.classList.add('fade-in'); old.forEach((o) => o.remove()); }
+    else old.forEach((o) => o.remove());
+    setTimeout(() => el.classList.remove('enter', 'enter-back', 'fade-in'), 420);
     if (fn.mount) fn.mount(el, entry);
+    $$('.scroll', el).forEach(elastic);
     const sc = $('.scroll', el); const k = keyOf(entry);
-    if (sc && scrolls[k] != null && isBack) sc.scrollTop = scrolls[k];
+    if (sc && scrolls[k] != null && dir === 'back') sc.scrollTop = scrolls[k];
     if (name === 'onboard' || name === 'reader') Bridge.setTheme(name === 'reader' ? true : S.dark); else Bridge.setTheme(S.dark);
+  }
+  // তালিকার শেষে টানলে হালকা লাফিয়ে ফিরে আসা (রাবারের মতো)
+  function elastic(sc) {
+    let y0 = null, pull = 0;
+    sc.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) { y0 = null; return; } y0 = e.touches[0].clientY; pull = 0; sc.style.transition = 'none'; }, { passive: true });
+    sc.addEventListener('touchmove', (e) => {
+      if (y0 == null || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY; const dy = y - y0;
+      const atTop = sc.scrollTop <= 0; const atBot = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
+      if ((atTop && dy > 0) || (atBot && dy < 0)) {
+        pull = dy; const t = Math.sign(dy) * Math.min(110, Math.pow(Math.abs(dy), 0.82) * 0.55);
+        sc.style.transform = `translateY(${t}px)`;
+      } else { if (pull) { sc.style.transform = ''; pull = 0; } y0 = y; }
+    }, { passive: true });
+    const end = () => { if (pull) { sc.style.transition = 'transform .5s cubic-bezier(.18,.89,.32,1.15)'; sc.style.transform = ''; } y0 = null; pull = 0; };
+    sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
+    // জোরে স্ক্রল করে শেষে পৌঁছালে ছোট্ট একটা দোলা
+    let lastTop = sc.scrollTop, lastT = 0, vel = 0;
+    sc.addEventListener('scroll', () => {
+      const now = performance.now(); const dt = now - lastT || 16; vel = (sc.scrollTop - lastTop) / dt; lastTop = sc.scrollTop; lastT = now;
+      if (y0 != null) return;
+      const atBot = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1; const atTop = sc.scrollTop <= 0;
+      if ((atBot && vel > 0.6) || (atTop && vel < -0.6)) {
+        const amt = Math.max(-28, Math.min(28, -vel * 14));
+        sc.style.transition = 'none'; sc.style.transform = `translateY(${amt}px)`;
+        requestAnimationFrame(() => { sc.style.transition = 'transform .55s cubic-bezier(.18,.89,.32,1.2)'; sc.style.transform = ''; });
+        vel = 0;
+      }
+    }, { passive: true });
   }
   function rerender() {
     const name = cur().name;
@@ -714,8 +876,8 @@
     const sc = $('.screen .scroll'); const top = sc ? sc.scrollTop : 0;
     const openExp = $$('.exp.open').map((e) => $$('.exp').indexOf(e));
     const focus = document.activeElement && document.activeElement.id;
-    render(false);
-    const el = $('.screen'); el.style.animation = 'none';
+    render('none');
+    const el = $('.screen');
     const sc2 = $('.scroll', el); if (sc2) sc2.scrollTop = top;
     openExp.forEach((i) => { const e = $$('.exp')[i]; if (e) { e.classList.add('open'); const b = $('.exp-b', e); b.style.transition = 'none'; b.style.maxHeight = b.scrollHeight + 'px'; } });
     if (focus) { const f = document.getElementById(focus); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } }
@@ -723,6 +885,7 @@
   function applyPrefs() {
     document.body.classList.toggle('dark', !!S.dark);
     document.documentElement.style.setProperty('--fs', S.fs);
+    document.documentElement.style.setProperty('--ar', S.ar || 1);
   }
 
   /* ---------------- চাপ সামলানো ---------------- */
@@ -734,6 +897,13 @@
     higher: () => go('higher'), keybooks: () => go('keybooks'), allbooks: () => go('allbooks'),
     ayat: () => go('ayat'), ampara: () => go('ampara'), glossary: () => go('glossary'),
     topic: (d) => go('topic', { id: d.id }),
+    ayah: (d) => go('ayah', { id: d.id }),
+    surah: (d) => go('surah', { id: d.id }),
+    qset: () => openSheet(`<h3>লেখার সেটিংস</h3><div class="list" style="box-shadow:none;border:1px solid var(--line)">
+      <div class="li"><span class="tt">আরবি লেখার সাইজ</span><span class="stepper"><button data-act="ar" data-id="-1">−</button><span class="val" style="min-width:42px;text-align:center">${bn(Math.round(S.ar * 100))}%</span><button data-act="ar" data-id="1">+</button></span></div>
+      <button class="li" data-act="hidebn"><span class="tt">বাংলা অর্থ দেখাবে</span><span class="switch ${S.hideBn ? '' : 'on'}"></span></button></div>`),
+    ar: (d) => { S.ar = Math.max(0.8, Math.min(1.8, Math.round((S.ar + Number(d.id) * 0.1) * 10) / 10)); save(); applyPrefs(); ACT.qset(); },
+    hidebn: () => { S.hideBn = !S.hideBn; save(); closeSheet(); rerender(); },
     book: (d) => go('book', { id: d.id }),
     sec: (d) => { cur().params.sec = d.id; rerender(); },
     level: (d) => { S.level = d.id; save(); const s = secTabs(); const k = C.sections.find((x) => x.tab === s.tab && x.level === d.id); cur().params.sec = k ? k.key : s.key; rerender(); },
@@ -806,7 +976,7 @@
     await loadData();
     syncFiles(); checkStale();
     if (!S.onboarded) { stack.length = 0; stack.push({ name: 'onboard', params: { step: 1 } }); }
-    render(false);
+    render('tab');
     setTimeout(() => refreshCatalog(false), 1500);
   }
   // onboard ধাপ বদল

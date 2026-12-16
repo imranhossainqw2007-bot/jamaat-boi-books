@@ -64,7 +64,27 @@
       setTheme() {},
       version() { return 'ব্রাউজার পরীক্ষা'; },
       freeSpace() { return 8e9; },
-      exitApp() {}
+      exitApp() {},
+      // ব্রাউজারে পরীক্ষার জন্য pdf.js দিয়ে পাতা আঁকা
+      async _doc(asset) {
+        if (this.__d && this.__d.asset === asset) return this.__d.doc;
+        const pdfjs = await import(new URL('pdfjs/pdf.min.js', document.baseURI).href);
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.js', document.baseURI).href;
+        const doc = await pdfjs.getDocument({ data: store.get(asset).slice() }).promise;
+        this.__d = { asset, doc }; return doc;
+      },
+      async pdfInfoAsync(asset) {
+        const doc = await this._doc(asset); const sizes = [];
+        for (let i = 1; i <= doc.numPages; i++) { const v = (await doc.getPage(i)).getViewport({ scale: 1 }); sizes.push([v.width, v.height]); }
+        return JSON.stringify({ n: doc.numPages, sizes });
+      },
+      async pageSrcAsync(asset, i, w) {
+        const doc = await this._doc(asset); const page = await doc.getPage(i + 1);
+        const v1 = page.getViewport({ scale: 1 }); const vp = page.getViewport({ scale: w / v1.width });
+        const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        return c.toDataURL('image/jpeg', 0.85);
+      }
     };
   }
 
@@ -77,6 +97,10 @@
     listFiles: () => { try { return JSON.parse(A.listFiles() || '{}'); } catch (e) { return {}; } },
     deleteFile: (asset) => A.deleteFile(asset),
     readRange: (asset, b, e) => A.readRange(asset, b, e),
+    pdfInfo: (asset) => isNative ? Promise.resolve(A.pdfInfo(asset)) : A.pdfInfoAsync(asset),
+    pageSrc: (asset, i, w) => isNative
+      ? Promise.resolve('https://appassets.androidplatform.net/pdf/' + encodeURIComponent(asset) + '/' + i + '/' + w + '.jpg')
+      : A.pageSrcAsync(asset, i, w),
     fetchText(url) {
       const id = 'f' + (++fetchSeq);
       return new Promise((res, rej) => {

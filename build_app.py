@@ -126,6 +126,76 @@ def copy_data():
         print("⚠️  কোনো কভার পাওয়া যায়নি — অ্যাপ তখন নেট থেকে কভার আনবে।")
 
 
+QURAN_API = "https://api.alquran.cloud/v1/surah/{}/editions/quran-uthmani,bn.bengali"
+
+
+def strip_bism(text, sn, n):
+    if sn in (1, 9) or n != 1:
+        return text
+    w = text.split(" ")
+    if len(w) > 4 and ("سْمِ" in w[0] or w[0].startswith("بسم")):
+        return " ".join(w[4:])
+    return text
+
+
+def fetch_quran():
+    """আমপারার সব সূরা আর বিষয়ভিত্তিক আয়াতের আরবি + বাংলা অর্থ অ্যাপের ভেতরে রাখে"""
+    import re
+    path = os.path.join(WWW, "data", "quran.json")
+    with open(os.path.join(WWW, "js", "content.js"), encoding="utf-8") as f:
+        refs = [tuple(map(int, m)) for m in re.findall(r"\['[^']*',\s*(\d+),\s*(\d+),\s*(\d+)\]", f.read())]
+    full = list(range(78, 115))
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if all(str(n) in old.get("s", {}) for n in full) and all(f"{s}:{a}" in old.get("a", {}) for s, a, b in refs):
+            print("কুরআনের লেখা: আগেই আছে ✓")
+            return
+    except (OSError, ValueError):
+        pass
+    print("কুরআনের আরবি ও বাংলা অর্থ নামানো হচ্ছে…", end="", flush=True)
+    out = {"s": {}, "a": {}, "names": {}}
+    need = sorted(set(full) | {s for s, a, b in refs})
+    failed = []
+    for sn in need:
+        data = None
+        for _ in range(3):
+            try:
+                r = requests.get(QURAN_API.format(sn), timeout=40)
+                if r.status_code == 200:
+                    data = r.json().get("data")
+                    break
+            except (requests.RequestException, ValueError):
+                pass
+            time.sleep(2)
+        try:
+            ar = next(x for x in data if x["edition"]["identifier"] == "quran-uthmani")
+            tr = next(x for x in data if x["edition"]["identifier"] == "bn.bengali")
+            if len(ar["ayahs"]) != ar["numberOfAyahs"] or len(tr["ayahs"]) != len(ar["ayahs"]):
+                raise ValueError
+            verses = [[strip_bism(a["text"], sn, a["numberInSurah"]), t["text"]] for a, t in zip(ar["ayahs"], tr["ayahs"])]
+            if any(not v[0] or not v[1] for v in verses):
+                raise ValueError
+        except (TypeError, StopIteration, KeyError, ValueError):
+            failed.append(sn)
+            continue
+        out["names"][str(sn)] = ar.get("name", "")
+        if sn in full:
+            out["s"][str(sn)] = verses
+        for s2, a, b in refs:
+            if s2 == sn:
+                for n in range(a, b + 1):
+                    out["a"][f"{sn}:{n}"] = verses[n - 1]
+        print(".", end="", flush=True)
+    print()
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    if failed:
+        print(f"⚠️  {bn(len(failed))}টি সূরা নামানো যায়নি — অ্যাপ সেগুলা প্রথমবার নেট থেকে আনবে।")
+    else:
+        print(f"কুরআনের লেখা: {bn(len(out['s']))}টি সূরা, {bn(len(out['a']))}টি বিষয়ভিত্তিক আয়াত ✓ ({os.path.getsize(path) // 1024} KB)")
+
+
 def run(cmd, token=None, check=True):
     p = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
     out = (p.stdout + p.stderr)
@@ -205,6 +275,7 @@ def main():
     print("   ইসলামী পাঠাগার — অ্যাপ বানানো")
     print("=" * 50 + "\n")
     copy_data()
+    fetch_quran()
     token, s = get_token()
     push(token)
     wait_build(s)

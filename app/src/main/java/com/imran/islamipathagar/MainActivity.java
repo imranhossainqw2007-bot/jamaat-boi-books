@@ -3,12 +3,15 @@ package com.imran.islamipathagar;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 import android.util.Base64;
 import android.view.View;
@@ -24,9 +27,11 @@ import android.webkit.WebViewClient;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -60,6 +65,12 @@ public class MainActivity extends Activity {
     private final ConcurrentHashMap<String, Boolean> cancelled = new ConcurrentHashMap<>();
     private String pendingBackup;
 
+    // ফোনের নিজস্ব PDF ইঞ্জিন (স্ক্যান করা বইও ঠিকমতো দেখায়)
+    private final Object pdfLock = new Object();
+    private String pdfAsset;
+    private ParcelFileDescriptor pdfFd;
+    private PdfRenderer pdfRenderer;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -81,6 +92,7 @@ public class MainActivity extends Activity {
 
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/pdf/", this::renderPage)
                 .build();
 
         web.setWebViewClient(new WebViewClient() {
@@ -115,6 +127,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         for (String k : running.keySet()) cancelled.put(k, true);
         pool.shutdownNow();
+        synchronized (pdfLock) { closePdf(); }
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -262,6 +275,63 @@ public class MainActivity extends Activity {
         return head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F' && head[4] == '-';
     }
 
+    /* ---------------- বই দেখানো (PdfRenderer) ---------------- */
+    private PdfRenderer rendererFor(String asset) throws IOException {
+        if (asset.equals(pdfAsset) && pdfRenderer != null) return pdfRenderer;
+        closePdf();
+        File f = fileOf(asset);
+        if (f == null || !f.isFile()) throw new IOException("no file");
+        pdfFd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+        pdfRenderer = new PdfRenderer(pdfFd);
+        pdfAsset = asset;
+        return pdfRenderer;
+    }
+
+    private void closePdf() {
+        try { if (pdfRenderer != null) pdfRenderer.close(); } catch (Exception ignored) { }
+        try { if (pdfFd != null) pdfFd.close(); } catch (Exception ignored) { }
+        pdfRenderer = null;
+        pdfFd = null;
+        pdfAsset = null;
+    }
+
+    // ঠিকানা: /pdf/<ফাইল>/<পাতা>/<চওড়া>.jpg
+    private WebResourceResponse renderPage(String path) {
+        try {
+            String[] s = path.split("/");
+            if (s.length != 3) return null;
+            String asset = s[0];
+            if (fileOf(asset) == null) return null;
+            int idx = Integer.parseInt(s[1]);
+            int w = Integer.parseInt(s[2].replace(".jpg", ""));
+            w = Math.max(200, Math.min(w, 2400));
+            byte[] jpg;
+            synchronized (pdfLock) {
+                PdfRenderer r = rendererFor(asset);
+                if (idx < 0 || idx >= r.getPageCount()) return null;
+                PdfRenderer.Page page = r.openPage(idx);
+                try {
+                    int pw = Math.max(1, page.getWidth());
+                    int ph = Math.max(1, page.getHeight());
+                    int h = (int) ((long) w * ph / pw);
+                    if (h > 3600) { h = 3600; w = (int) ((long) h * pw / ph); }
+                    Bitmap bm = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
+                    bm.eraseColor(Color.WHITE);
+                    page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                    bm.compress(Bitmap.CompressFormat.JPEG, 88, bo);
+                    bm.recycle();
+                    jpg = bo.toByteArray();
+                } finally {
+                    page.close();
+                }
+            }
+            return new WebResourceResponse("image/jpeg", null, new ByteArrayInputStream(jpg));
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     /* ---------------- ব্যাকআপ ---------------- */
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -373,9 +443,31 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String pdfInfo(String asset) {
+            if (fileOf(asset) == null) return "";
+            synchronized (pdfLock) {
+                try {
+                    PdfRenderer r = rendererFor(asset);
+                    int n = r.getPageCount();
+                    JSONArray sizes = new JSONArray();
+                    for (int i = 0; i < n && i < 3000; i++) {
+                        PdfRenderer.Page p = r.openPage(i);
+                        sizes.put(new JSONArray().put(p.getWidth()).put(p.getHeight()));
+                        p.close();
+                    }
+                    return obj("n", n, "sizes", sizes).toString();
+                } catch (Throwable e) {
+                    closePdf();
+                    return "";
+                }
+            }
+        }
+
+        @JavascriptInterface
         public boolean deleteFile(String asset) {
             File f = fileOf(asset);
             if (f == null) return false;
+            synchronized (pdfLock) { if (asset.equals(pdfAsset)) closePdf(); }
             new File(booksDir, asset + ".part").delete();
             return !f.exists() || f.delete();
         }
