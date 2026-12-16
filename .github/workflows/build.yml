@@ -1,0 +1,58 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Check signing password
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::KEYSTORE_PASSWORD secret যোগ করা হয়নি। Settings > Secrets and variables > Actions এ যোগ করুন।"
+            exit 1
+          fi
+
+      - name: Check book list and covers
+        run: |
+          test -s app/src/main/assets/www/data/catalog.json || { echo "::error::catalog.json নেই"; exit 1; }
+          echo "covers: $(ls app/src/main/assets/www/covers | wc -l)"
+
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/Islami-Pathagar-v1.0.${{ github.run_number }}.apk"
+          ls -la dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v1.0.${{ github.run_number }}
+          name: ইসলামী পাঠাগার v1.0.${{ github.run_number }}
+          body: অ্যাপের নতুন সংস্করণ। নিচের Assets থেকে APK নামিয়ে ইনস্টল করুন।
+          files: dist/*.apk
+          make_latest: true
