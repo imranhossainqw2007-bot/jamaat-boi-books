@@ -624,6 +624,7 @@
   let INTRO = null; // সাইট থেকে আনা ১৫ অধ্যায়ের লেখা (APK বানানোর সময় যোগ হয়)
   async function loadIntro() { if (INTRO !== null) return INTRO; try { const r = await fetch('data/intro.json'); INTRO = r.ok ? await r.json() : false; } catch (e) { INTRO = false; } if (INTRO && !(INTRO.chapters && INTRO.chapters.length)) INTRO = false; return INTRO; }
   const CHAPTERS = ['ভূমিকা', 'পরিচিতি', 'ইক্বামাতে দ্বীনের দায়িত্ব', 'জামায়াতবদ্ধ জীবনের গুরুত্ব', 'জামায়াতে ইসলামী কোন ধরনের দল', 'জামায়াতের বুনিয়াদী আকিদা-বিশ্বাস', 'জামায়াতে ইসলামীর সংগঠন', 'জামায়াতের ৩ দফা দাওয়াত', 'জামায়াতের ৪ দফা কর্মসূচি', 'জামায়াতে ইসলামীর কর্মনীতি', 'জামায়াতে ইসলামীর অবদান', 'ইসলামের বিজয়ের জন্য শর্ত', 'আপনি কি ইসলামের বিজয় চান?', 'জামায়াতে শামিল হওয়ার জন্য', 'বাংলাদেশ জামায়াতে ইসলামীকে জানতে হলে পড়ুন'];
+  const CH_BOOKS = { 'গঠনতন্ত্র': 'bji-5400', 'সংগঠন পদ্ধতি': 'bji-5405', 'কার্যবিবরণী': 'bji-5333' };
   const PROG_IC = [['speak', '#1E7A45', 'var(--greenBg)'], ['users', '#B7791F', 'var(--goldBg)'], ['heart', '#C24444', 'var(--redBg)'], ['flag', '#2F6FD6', 'var(--blueBg)']];
   SCREENS.about = () => {
     const a = C.about; const rd = S.introRead || {};
@@ -653,14 +654,19 @@
     const i = Number(cur().params.id) || 0;
     loadIntro().then((d) => {
       const box = $('#chv', el); if (!box) return;
-      if (!d) {
+      if (!d || !d.chapters[i] || !(d.chapters[i].b || []).length) {
         box.innerHTML = `<div class="ch"><h2>${esc(CHAPTERS[i])}</h2><div class="upcoming-box">${ic('book')}<div>এই অধ্যায়টা পুরো পরিচিতি বইয়ে আছে।</div></div>${B[C.about.fullBook] ? `<button class="btn primary block mt" data-act="book" data-id="${C.about.fullBook}">${ic('book')}পরিচিতি বই খুলুন</button>` : ''}</div>`;
         return;
       }
       const c = d.chapters[i] || { t: CHAPTERS[i], b: [] };
       let html = ''; let inList = false;
       c.b.forEach((x) => {
-        if (x.li != null) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${esc(x.li)}</li>`; return; }
+        if (x.li != null) {
+          if (!inList) { html += '<ul>'; inList = true; }
+          const bk = Object.keys(CH_BOOKS).find((k) => x.li.includes(k)); const bid = bk && B[CH_BOOKS[bk]] ? CH_BOOKS[bk] : null;
+          html += bid ? `<li><button class="link" data-act="book" data-id="${bid}">${esc(x.li)} ${ic('chev', 2.4).replace('<svg', '<svg style="width:13px;height:13px;vertical-align:-1px"')}</button></li>` : `<li>${esc(x.li)}</li>`;
+          return;
+        }
         if (inList) { html += '</ul>'; inList = false; }
         if (x.h != null) html += `<h3>${esc(x.h)}</h3>`;
         else if (x.q != null) html += `<blockquote>${esc(x.q)}</blockquote>`;

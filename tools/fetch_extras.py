@@ -150,7 +150,9 @@ def fetch_tafsir():
 
 # ---------------- ৩) পরিচিতির অধ্যায় ----------------
 def norm(t):
-    return re.sub(r"[\s:?？،,।\-–—]+", "", t or "")
+    import unicodedata
+    t = unicodedata.normalize("NFC", t or "").replace("\u09af\u09bc", "\u09df").replace("\u200c", "").replace("\u200d", "")
+    return re.sub(r"[\s:?？،,।\-–—'’‘\"“”]+", "", t)
 
 
 NCH = [norm(c) for c in CHAPTERS]
@@ -224,12 +226,13 @@ def parse_intro(html):
     for kind, text in p.blocks:
         n = norm(text)
         is_title = n in NCH and (kind.startswith("h") if use_heads else len(text) < 60)
-        if is_title and (cur is None or NCH.index(n) >= len(chapters)):
+        if is_title and NCH.index(n) >= len(chapters):
             idx = NCH.index(n)
-            if idx == len(chapters):
-                cur = {"t": CHAPTERS[idx], "b": []}
-                chapters.append(cur)
-                continue
+            while len(chapters) < idx:  # কোনো শিরোনাম না মিললে ফাঁকা রাখি, বাকিগুলো যেন বাদ না যায়
+                chapters.append({"t": CHAPTERS[len(chapters)], "b": []})
+            cur = {"t": CHAPTERS[idx], "b": []}
+            chapters.append(cur)
+            continue
         if cur is None:
             continue
         if kind.startswith("h"):
@@ -250,7 +253,7 @@ def intro_ok(path):
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
         ch = d.get("chapters") or []
-        return len(ch) >= 15 and all(c.get("b") for c in ch)
+        return len(ch) >= 15 and sum(1 for c in ch if c.get("b")) >= 12
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -265,15 +268,24 @@ def fetch_intro():
         print(f"⚠ পরিচিতির পাতা খোলা যায়নি ({e}) — অধ্যায়ে চাপলে পুরো বই খুলবে")
         return False
     ch = parse_intro(html)
+    while ch and len(ch) < 15:
+        ch.append({"t": CHAPTERS[len(ch)], "b": []})
     total = sum(len(json.dumps(c["b"], ensure_ascii=False)) for c in ch)
-    if len(ch) < 15 or any(not c["b"] for c in ch) or total < 2500:
-        print(f"⚠ পরিচিতির অধ্যায় ঠিকমতো পাওয়া যায়নি ({len(ch)}টি) — অধ্যায়ে চাপলে পুরো বই খুলবে")
+    filled = sum(1 for c in ch if c["b"])
+    if filled < 12 or total < 2500:
+        print(f"⚠ পরিচিতির অধ্যায় ঠিকমতো পাওয়া যায়নি ({filled}টি) — অধ্যায়ে চাপলে পুরো বই খুলবে")
         return False
-    # শেষ অধ্যায়ের পরে সাইটের অন্য লেখা যেন না ঢোকে
-    ch[-1]["b"] = ch[-1]["b"][:8]
+    # শেষ অধ্যায়ের পরে সাইটের অন্য লেখা (© … মেনু) যেন না ঢোকে
+    lb = ch[-1]["b"]
+    for i, b in enumerate(lb):
+        if list(b.values())[0].startswith("©"):
+            lb = lb[:i]
+            break
+    ch[-1]["b"] = lb[:8]
     with open(os.path.join(WWW, "data", "intro.json"), "w", encoding="utf-8") as f:
         json.dump({"src": INTRO_URL, "chapters": ch}, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"✓ পরিচিতির {len(ch)}টি অধ্যায়")
+    miss = [c["t"] for c in ch if not c["b"]]
+    print(f"✓ পরিচিতির {filled}টি অধ্যায়" + (f" (পাওয়া যায়নি: {', '.join(miss)} — ওটায় চাপলে পুরো বই খুলবে)" if miss else ""))
     return True
 
 
