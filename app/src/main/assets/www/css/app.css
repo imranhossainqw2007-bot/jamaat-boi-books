@@ -330,7 +330,7 @@ body.dark .reader{background:#111}
 .bism{text-align:center;color:var(--green);margin:0 0 12px}
 .verse{background:var(--card);border-radius:16px;padding:12px 14px 14px;margin-bottom:10px;box-shadow:var(--shadow)}
 .verse .vh{display:flex;justify-content:flex-start;margin-bottom:2px}
-.verse .tr{margin:8px 0 0;color:var(--ink2);line-height:1.7;font-size:.95em;border-top:1px dashed var(--line);padding-top:8px}
+.verse .tr{margin:8px 0 0;color:var(--ink2);line-height:1.7;font-size:calc(.95em * var(--ar));border-top:1px dashed var(--line);padding-top:8px}
 .ay-item{cursor:pointer}
 .chev-s{width:16px;height:16px;color:var(--ink3);display:flex}
 .chev-s svg{width:16px;height:16px}
@@ -369,7 +369,9 @@ body.hidebn .verse .tr{display:none}
 .tf-tog svg{width:14px;height:14px;transition:transform .25s}
 .verse.tf-open .tf-tog svg{transform:rotate(180deg)}
 .tf-b{max-height:0;overflow:hidden;transition:max-height .3s ease}
-.tf-b p{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--goldBg);color:var(--ink);font-size:.9em;line-height:1.75;border-left:3px solid var(--gold)}
+.tf-in{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--goldBg);border-left:3px solid var(--gold)}
+.tf-in p{margin:0 0 8px;color:var(--ink);font-size:calc(.9em * var(--ar));line-height:1.75}
+.tf-in p:last-child{margin-bottom:0}
 /* জামায়াতকে জানুন */
 .ab-hero{position:relative;overflow:hidden;background:#1E7A45;color:#fff;border-radius:20px;padding:18px 18px 18px;margin:4px 0 12px}
 .ab-hero .k{font-size:.78em;opacity:.85}
@@ -409,7 +411,7 @@ body.hidebn .verse .tr{display:none}
 .ab-ch .cn.on{background:var(--green);color:#fff}
 .ab-ch .cn svg{width:13px;height:13px}
 /* অধ্যায় পড়া */
-.ch{background:var(--card);border-radius:18px;padding:18px 16px;box-shadow:var(--shadow);margin-top:4px}
+.ch{background:var(--card);border-radius:18px;padding:18px 16px;box-shadow:var(--shadow);margin-top:4px;font-size:calc(1em * var(--chz))}
 .ch .chk{font-size:.78em;color:var(--green);font-weight:600}
 .ch h2{margin:6px 0 12px;font-size:1.3em;line-height:1.35}
 .ch h3{margin:16px 0 6px;font-size:1.04em;color:var(--green)}
@@ -420,3 +422,11 @@ body.hidebn .verse .tr{display:none}
 .ch-nav{display:flex;justify-content:space-between;gap:10px;margin-top:12px}
 .ch-nav .btn{flex:0 1 auto;padding:0 16px}
 .ch-nav .btn svg{width:16px;height:16px}
+
+#qv,#chv{transform-origin:0 0}
+/* সূরার নাম ও বিসমিল্লাহ আয়াতের চেয়ে ছোট */
+.bism{font-size:calc(21px * var(--ar)) !important;line-height:2}
+#sname{font-size:calc(18px * var(--ar)) !important}
+/* ৩ দফা (তীর চিহ্নে খোলে) */
+.ab-exp .exp-h .n{width:30px;height:30px;border-radius:50%;background:#1E7A45;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:.88em;flex-shrink:0}
+.ab-exp .exp-b p{padding-left:42px}

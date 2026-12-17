@@ -64,7 +64,7 @@
   const OCT = '<svg viewBox="0 0 34 34"><path d="M11 2h12l9 9v12l-9 9H11l-9-9V11z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
   /* ---------------- ডেটা সংরক্ষণ ---------------- */
-  const DEF = { ar: 1, hideBn: false, hAdj: 0, showTafsir: true, onboarded: false, role: null, level: 'edu', name: '', dark: false, fs: 1, read: {}, partRead: {}, bm: {}, notes: {}, last: {}, dl: {}, ayat: {}, ampara: {}, recent: [], readerNight: false, catVer: 0 };
+  const DEF = { ar: 1, chz: 1, hideBn: false, onboarded: false, role: null, level: 'edu', name: '', dark: false, fs: 1, read: {}, partRead: {}, bm: {}, notes: {}, last: {}, dl: {}, ayat: {}, ampara: {}, recent: [], readerNight: false, catVer: 0 };
   let S;
   try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('ip_state') || '{}')); } catch (e) { S = Object.assign({}, DEF); }
   let saveT = 0;
@@ -263,10 +263,21 @@
   const cur = () => stack[stack.length - 1] || { name: tab, params: {} };
   const ROOTS = ['home', 'downloads', 'bookmarks', 'readlist', 'notes'];
   function go(name, params) { saveScroll(); stack.push({ name, params: params || {} }); render(false); }
+  // খোলা/বন্ধ হওয়ার মসৃণ অ্যানিমেশন; খোলা অবস্থায় উচ্চতা আটকে রাখি না (লেখা বড় করলেও কাটবে না)
+  function slide(b, open) {
+    if (open) {
+      b.style.maxHeight = b.scrollHeight + 'px';
+      const done = () => { b.removeEventListener('transitionend', done); if (b.style.maxHeight !== '0px') b.style.maxHeight = 'none'; };
+      b.addEventListener('transitionend', done); setTimeout(done, 400);
+    } else {
+      b.style.maxHeight = b.scrollHeight + 'px'; void b.offsetHeight;
+      requestAnimationFrame(() => { b.style.maxHeight = '0px'; });
+    }
+  }
   function toggleTf(v, open) {
     const b = $('.tf-b', v); const t = $('.tf-tog span', v); if (!b) return;
     v.classList.toggle('tf-open', open);
-    b.style.maxHeight = open ? b.scrollHeight + 'px' : '0px';
+    slide(b, open);
     if (t) t.textContent = open ? 'ব্যাখ্যা লুকান' : 'ব্যাখ্যা দেখুন';
   }
   function back() {
@@ -356,7 +367,7 @@
   const HM = ['মুহাররম', 'সফর', 'রবিউল আউয়াল', 'রবিউস সানি', 'জমাদিউল আউয়াল', 'জমাদিউস সানি', 'রজব', 'শাবান', 'রমজান', 'শাওয়াল', 'জিলকদ', 'জিলহজ'];
   function hijri(d) {
     try {
-      const x = new Date(d.getTime() + (Number(S.hAdj) || 0) * 864e5);
+      const x = d;
       let parts = null;
       for (const loc of ['en-US-u-ca-islamic-umalqura', 'en-US-u-ca-islamic', 'en-u-ca-islamic']) {
         try {
@@ -625,7 +636,7 @@
         ${a.goal.points.map((x) => `<div class="gp"><span class="gd">${ic('check', 3)}</span><span>${esc(x)}</span></div>`).join('')}</div>
       <div class="ab-stats"><button data-act="ab-jump" data-id="ab-dawah"><b style="color:#1E7A45">৩ দফা</b><span>দাওয়াত</span></button><button data-act="ab-jump" data-id="ab-prog"><b style="color:#B7791F">৪ দফা</b><span>কর্মসূচি</span></button><button data-act="ab-jump" data-id="ab-ch"><b style="color:#2F6FD6">১৫</b><span>অধ্যায়</span></button></div>
       <div class="sec-title" id="ab-dawah"><h2>৩ দফা দাওয়াত</h2></div>
-      ${a.dawah.map((d, i) => `<div class="ab-dawah"><span class="n">${bn(i + 1)}</span><div><b>${esc(d.t)}</b><p>${esc(d.b)}</p></div></div>`).join('')}
+      ${a.dawah.map((d, i) => `<div class="exp ab-exp"><button class="exp-h" data-act="exp"><span class="n">${bn(i + 1)}</span><span class="tt">${esc(d.t)}</span><span class="chev">${ic('down')}</span></button><div class="exp-b"><p>${esc(d.b)}</p></div></div>`).join('')}
       <div class="sec-title" id="ab-prog"><h2>৪ দফা কর্মসূচি<span class="sub">যেকোনোটায় চাপ দিলে ব্যাখ্যা খুলবে</span></h2></div>
       <div class="ab-prog">${a.program.map((d, i) => `<button data-act="prog" data-id="${i}"><span class="pi" style="background:${PROG_IC[i][2]};color:${PROG_IC[i][1]}">${ic(PROG_IC[i][0])}</span><span class="pk" style="color:${PROG_IC[i][1]}">কর্মসূচি ${bn(i + 1)}</span><b>${esc(d.t)}</b></button>`).join('')}</div>
       <div class="sec-title" id="ab-ch"><h2>অধ্যায়সমূহ<span class="sub">সংক্ষিপ্ত পরিচিতি · ১৫টি অধ্যায়</span></h2></div>
@@ -635,9 +646,10 @@
   };
   SCREENS.chapter = () => {
     const i = Number(cur().params.id) || 0;
-    return bar('অধ্যায় ' + bn(i + 1), `<button class="icon-btn" data-act="ch-fs" aria-label="লেখার সাইজ">${ic('text')}</button>`) + `<div class="scroll ch-scroll"><div id="chv" data-keep>${loadingBox()}</div></div>`;
+    return bar('অধ্যায় ' + bn(i + 1)) + `<div class="scroll ch-scroll"><div id="chv" data-keep>${loadingBox()}</div></div>`;
   };
   SCREENS.chapter.mount = (el) => {
+    textPinch($('.scroll', el), $('#chv', el), 'chz', 0.8, 2);
     const i = Number(cur().params.id) || 0;
     loadIntro().then((d) => {
       const box = $('#chv', el); if (!box) return;
@@ -698,26 +710,33 @@
     return all.slice(from - 1, to).map((v, i) => [from + i].concat(v));
   }
   const refLabel = (x) => `${C.surahNames[x[1]] || 'সূরা ' + bn(x[1])} ${bn(x[2])}${x[3] !== x[2] ? '–' + bn(x[3]) : ''}`;
-  const verseHtml = (n, ar, tr, tf) => `<div class="verse"><div class="vh"><span class="oct">${OCT}<b>${bn(n)}</b></span></div><p class="ar" dir="rtl" lang="ar">${esc(ar)}<span class="aend"> \u06DD${toAr(n)}</span></p><p class="tr">${esc(tr)}</p>${tf ? `<button class="tf-tog" data-act="tf"><span>ব্যাখ্যা দেখুন</span>${ic('down', 2.2)}</button><div class="tf-b"><p>${esc(tf)}</p></div>` : ''}</div>`;
+  const verseHtml = (n, ar, tr, tf) => `<div class="verse"><div class="vh"><span class="oct">${OCT}<b>${bn(n)}</b></span></div><p class="ar" dir="rtl" lang="ar">${esc(ar)}<span class="aend"> \u06DD${toAr(n)}</span></p><p class="tr">${esc(tr)}</p>${tf ? `<button class="tf-tog" data-act="tf"><span>ব্যাখ্যা দেখুন</span>${ic('down', 2.2)}</button><div class="tf-b"><div class="tf-in">${String(tf).split(/\n\n+/).map((x) => `<p>${esc(x)}</p>`).join('')}</div></div>` : ''}</div>`;
   const toAr = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
   // আয়াতের সংক্ষিপ্ত ব্যাখ্যা (আল-মুখতাসার) — APK-তে রাখা, না থাকলে একবার নেট থেকে এনে রেখে দেয়
   let TF = null;
+  const TFX = { 'æ': 'ু', 'Æ': 'ু', '¨': '্য', '©': 'র্' };
+  function tfClean(raw) {
+    const parts = String(raw).replace(/\r/g, '').split(/\n\s*\n/);
+    if (parts.length < 2) return '';
+    let paras = parts.slice(1).join('\n').replace(/[æÆ¨©]/g, (c) => TFX[c]).split(/\n+/).map((x) => x.replace(/[ \t]+/g, ' ').trim()).filter(Boolean);
+    if (paras.filter((x) => /^\[[০-৯0-9]+\]/.test(x)).length === 1) paras = paras.map((x) => x.replace(/^\[[০-৯0-9]+\]\s*/, ''));
+    return paras.join('\n\n');
+  }
   async function tafsirFor(sn) {
     if (TF === null) { try { const r = await fetch('data/tafsir.json'); TF = r.ok ? await r.json() : {}; } catch (e) { TF = {}; } }
     if (TF[sn]) return TF[sn];
-    const ck = 'ip_tf_' + sn;
+    const ck = 'ip_tfz_' + sn;
     try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c) return (TF[sn] = c); } catch (e) {}
     try {
-      const rows = JSON.parse(await Bridge.fetchText('https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/bengali-mokhtasar/' + sn + '.json'));
-      const m = {}; rows.forEach((r) => { if (Number(r.surah) === Number(sn) && r.text) m[r.ayah] = String(r.text).replace(/^\s*[০-৯0-9]+\s*[.।]\s*/, '').trim(); });
+      const rows = JSON.parse(await Bridge.fetchText('https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/bn-tafsir-abu-bakr-zakaria/' + sn + '.json'));
+      const m = {}; rows.forEach((r) => { if (Number(r.surah) === Number(sn) && r.text) { const t = tfClean(r.text); if (t) m[r.ayah] = t; } });
       if (Object.keys(m).length) { TF[sn] = m; try { localStorage.setItem(ck, JSON.stringify(m)); } catch (e) {} return m; }
     } catch (e) {}
     return {};
   }
-  const TF_SRC = 'ব্যাখ্যা: আল-মুখতাসার ফিত তাফসীর (বাংলা)';
+  const TF_SRC = 'ব্যাখ্যা: তাফসীরে আবু বকর যাকারিয়া (বাদশাহ ফাহাদ কুরআন মুদ্রণ কমপ্লেক্স)';
   const loadingBox = () => `<div class="center" style="padding:40px 0"><div class="spin dark" style="margin:0 auto 12px"></div><span class="muted">লোড হচ্ছে…</span></div>`;
   const qFail = () => `<div class="upcoming-box">${ic('cloud')}<div>লেখাটা লোড করা যায়নি। প্রথমবার দেখার জন্য নেট সংযোগ লাগবে, একবার দেখলে পরে নেট ছাড়াই দেখাবে।</div></div>`;
-  const textBtn = `<button class="icon-btn" data-act="qset" aria-label="লেখার সাইজ">${ic('text')}</button>`;
 
   SCREENS.ayat = () => {
     const all = []; C.ayat.forEach((t, ti) => t.items.forEach((x, xi) => all.push(ti + '-' + xi)));
@@ -733,13 +752,14 @@
   };
   SCREENS.ayah = () => {
     const [ti, xi] = String(cur().params.id).split('-').map(Number); const t = C.ayat[ti]; const x = t.items[xi]; const k = ti + '-' + xi;
-    return bar(x[0] || t.topic, textBtn) + `<div class="scroll">
+    return bar(x[0] || t.topic) + `<div class="scroll">
       <div class="qhead"><span class="tag">${esc(t.topic)}</span><h2>${esc(x[0] || refLabel(x))}</h2><span class="muted">${esc(refLabel(x))}</span></div>
       <div id="qv" data-keep>${loadingBox()}</div>
       <button class="btn ${S.ayat[k] ? 'soft' : 'primary'} block mt" data-act="aytick" data-id="${k}">${ic('check')}${S.ayat[k] ? 'মুখস্থ হয়েছে' : 'মুখস্থ হলে চাপুন'}</button>
       <p class="muted center" style="font-size:.74em;margin-top:14px">${esc(C.quranSource)}<br>${esc(TF_SRC)}</p></div>`;
   };
   SCREENS.ayah.mount = (el) => {
+    textPinch($('.scroll', el), $('#qv', el), 'ar', 0.7, 2.2);
     const [ti, xi] = String(cur().params.id).split('-').map(Number); const x = C.ayat[ti].items[xi];
     Promise.all([verses(x[1], x[2], x[3]), tafsirFor(x[1])]).then(([v, tf]) => { const b2 = $('#qv', el); if (b2) b2.innerHTML = v.map((r) => verseHtml(r[0], r[1], r[2], tf[r[0]])).join(''); })
       .catch(() => { const b2 = $('#qv', el); if (b2) b2.innerHTML = qFail(); });
@@ -757,7 +777,7 @@
   };
   SCREENS.surah = () => {
     const sn = Number(cur().params.id); const meta = C.ampara.find((x) => x[0] === sn) || [sn, '', 0];
-    return bar('সূরা ' + meta[1], textBtn) + `<div class="scroll">
+    return bar('সূরা ' + meta[1]) + `<div class="scroll">
       <div class="qhead"><span class="oct big">${OCT}<b>${bn(sn)}</b></span><h2>সূরা ${esc(meta[1])}</h2><span class="muted">${bn(meta[2])} আয়াত</span><p class="ar" dir="rtl" id="sname" data-keep style="text-align:center;margin:6px 0 0;font-size:calc(22px * var(--ar))"></p></div>
       ${sn !== 9 ? `<p class="ar bism" dir="rtl" lang="ar">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</p>` : ''}
       <div id="qv" data-keep>${loadingBox()}</div>
@@ -765,6 +785,7 @@
       <p class="muted center" style="font-size:.74em;margin-top:14px">${esc(C.quranSource)}<br>${esc(TF_SRC)}</p></div>`;
   };
   SCREENS.surah.mount = (el) => {
+    textPinch($('.scroll', el), $('#qv', el), 'ar', 0.7, 2.2);
     const sn = Number(cur().params.id);
     Promise.all([surahData(sn), tafsirFor(sn)]).then(([v, tf]) => { const b2 = $('#qv', el); if (b2) b2.innerHTML = v.map((r, i) => verseHtml(i + 1, r[0], r[1], tf[i + 1])).join(''); const nm = $('#sname', el); if (nm && Q.names[sn]) nm.textContent = Q.names[sn]; })
       .catch(() => { const b2 = $('#qv', el); if (b2) b2.innerHTML = qFail(); });
@@ -795,9 +816,7 @@
       <div class="list">
         <div class="li"><span class="lic" style="background:var(--blueBg);color:var(--blue)">${ic('text')}</span><span class="tt">লেখার সাইজ</span><span class="stepper"><button data-act="fs" data-id="-1" aria-label="ছোট">−</button><span class="val" style="min-width:42px;text-align:center">${bn(Math.round(S.fs * 100))}%</span><button data-act="fs" data-id="1" aria-label="বড়">+</button></span></div>
         <button class="li" data-act="dark"><span class="lic" style="background:#EFEAF7;color:#5B3A82">${ic('moon')}</span><span class="tt">ডার্ক মোড</span><span class="switch ${S.dark ? 'on' : ''}"></span></button>
-        <div class="li"><span class="lic" style="background:var(--goldBg);color:var(--gold)">${ic('cal')}</span><span class="tt">হিজরি তারিখ<br><span class="muted" style="font-size:.8em;font-weight:400">${esc(hijri(new Date()) || '—')}</span></span><span class="stepper"><button data-act="hadj" data-id="-1" aria-label="এক দিন কমান">−</button><span class="val" style="min-width:42px;text-align:center">${S.hAdj > 0 ? '+' : ''}${bn(S.hAdj || 0)}</span><button data-act="hadj" data-id="1" aria-label="এক দিন বাড়ান">+</button></span></div>
       </div>
-      <p class="muted" style="font-size:.76em;margin:-6px 6px 12px;line-height:1.5">চাঁদ দেখার কারণে হিজরি তারিখ এক দিন আগে-পরে হতে পারে। দরকার হলে − / + দিয়ে মিলিয়ে নিন।</p>
       <div class="group-h">আপনার তথ্য</div>
       <div class="list">
         ${li('backup', 'upload', 'var(--greenBg)', 'var(--green)', 'ব্যাকআপ নিন', 'টিক, নোট, বুকমার্ক')}
@@ -863,13 +882,14 @@
       R.pages.forEach((d, i) => {
         const sz = R.sizes[i] || R.sizes[0];
         d.style.width = w + 'px'; d.style.height = Math.round(w * sz[1] / sz[0]) + 'px';
-        const img = d.querySelector('img'); if (img && Number(img.dataset.w) < want(w) * 0.8) { img.remove(); d.classList.remove('ok'); }
+        const img = d.querySelector('img'); if (img && Number(img.dataset.w) < want(w) * 0.8) d.dataset.up = '1';
       });
     }
     // কত পিক্সেলে আঁকা হবে (ধাপে ধাপে, যাতে বারবার নতুন করে আঁকতে না হয়)
     function want(cssW) { const px = cssW * dpr; const cap = R.zoom > 1 ? 2400 : 1600; return Math.min(cap, Math.ceil(px / 200) * 200); }
     function show(i) {
-      const d = R.pages[i]; if (!d || d.querySelector('img') || d.dataset.busy) return;
+      const d = R.pages[i]; if (!d || d.dataset.busy || (d.querySelector('img') && !d.dataset.up)) return;
+      delete d.dataset.up;
       const w = want(d.clientWidth); d.dataset.busy = '1';
       Bridge.pageSrc(asset, i, w).then((src) => {
         if (!R.alive) return;
@@ -920,26 +940,29 @@
         if (e.touches.length === 2) {
           const [a, b2] = e.touches; const cx = (a.clientX + b2.clientX) / 2, cy = (a.clientY + b2.clientY) / 2;
           const rect = box.getBoundingClientRect();
-          pinch = { d0: dist(a, b2), z0: R.zoom, cx, cy, s: 1, px: box.scrollLeft + cx - rect.left, py: box.scrollTop + cy - rect.top };
+          pinch = { d0: dist(a, b2) || 1, z0: R.zoom, cx0: cx, cy0: cy, cx, cy, s: 1, px: box.scrollLeft + cx - rect.left, py: box.scrollTop + cy - rect.top };
           zoomer.style.transformOrigin = `${pinch.px}px ${pinch.py}px`; zoomer.style.transition = 'none'; tap = null;
         } else if (e.touches.length === 1) {
           tap = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
         }
       }, { passive: true });
+      let raf = 0;
       box.addEventListener('touchmove', (e) => {
         if (pinch && e.touches.length === 2) {
           e.preventDefault();
-          const z = Math.max(0.8, Math.min(4.5, pinch.z0 * dist(e.touches[0], e.touches[1]) / pinch.d0));
-          pinch.s = z / pinch.z0; zoomer.style.transform = `scale(${pinch.s})`;
+          const z = Math.max(0.85, Math.min(4.4, pinch.z0 * dist(e.touches[0], e.touches[1]) / pinch.d0));
+          pinch.s = z / pinch.z0;
+          pinch.cx = (e.touches[0].clientX + e.touches[1].clientX) / 2; pinch.cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pinch) zoomer.style.transform = `translate3d(${(pinch.cx - pinch.cx0).toFixed(1)}px,${(pinch.cy - pinch.cy0).toFixed(1)}px,0) scale(${pinch.s.toFixed(3)})`; });
         } else if (tap && e.touches.length === 1 && (Math.abs(e.touches[0].clientX - tap.x) > 10 || Math.abs(e.touches[0].clientY - tap.y) > 10)) tap = null;
       }, { passive: false });
       box.addEventListener('touchend', (e) => {
         if (pinch && e.touches.length < 2) {
-          const pz = pinch; pinch = null;
+          const pz = pinch; pinch = null; cancelAnimationFrame(raf); raf = 0;
           let z = Math.max(1, Math.min(4, pz.z0 * pz.s));
           if (z < 1.05) z = 1;
           const f = z / R.zoom;
-          if (Math.abs(f - 1) < 0.01) { zoomer.style.transition = 'transform .2s ease'; zoomer.style.transform = ''; return; }
+          if (Math.abs(f - 1) < 0.01) { zoomer.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)'; zoomer.style.transform = ''; tap = null; return; }
           const rect = box.getBoundingClientRect();
           zoomer.style.transform = ''; R.zoom = z; layout();
           box.scrollLeft = pz.px * f - (pz.cx - rect.left);
@@ -956,6 +979,41 @@
       box.addEventListener('click', () => { if (!('ontouchstart' in window)) rd.classList.toggle('hide-ui'); });
     }
   };
+
+  // দুই আঙুলে লেখা বড়-ছোট (আয়াত, সূরা, অধ্যায়) — টানার সময় মসৃণভাবে বড় হয়, ছাড়লে লেখা সেই সাইজে বসে যায়
+  function textPinch(sc, target, key, min, max) {
+    if (!sc || !target) return;
+    sc.style.touchAction = 'pan-y';
+    let P = null, raf = 0;
+    const dist = (a, b2) => Math.hypot(a.clientX - b2.clientX, a.clientY - b2.clientY);
+    const mid = (a, b2) => [(a.clientX + b2.clientX) / 2, (a.clientY + b2.clientY) / 2];
+    sc.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 2) return;
+      const [cx, cy] = mid(e.touches[0], e.touches[1]);
+      const tr = target.getBoundingClientRect();
+      P = { d0: dist(e.touches[0], e.touches[1]) || 1, z0: Number(S[key]) || 1, cx0: cx, cy0: cy, cx, cy, ox: cx - tr.left, oy: cy - tr.top, s: 1 };
+      target.style.transformOrigin = `${P.ox}px ${P.oy}px`; target.style.willChange = 'transform';
+    }, { passive: true });
+    sc.addEventListener('touchmove', (e) => {
+      if (!P || e.touches.length !== 2) return;
+      e.preventDefault();
+      const z = Math.max(min * 0.9, Math.min(max * 1.1, P.z0 * dist(e.touches[0], e.touches[1]) / P.d0));
+      P.s = z / P.z0; [P.cx, P.cy] = mid(e.touches[0], e.touches[1]);
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (P) target.style.transform = `translate3d(${(P.cx - P.cx0).toFixed(1)}px,${(P.cy - P.cy0).toFixed(1)}px,0) scale(${P.s.toFixed(3)})`; });
+    }, { passive: false });
+    const end = (e) => {
+      if (!P || (e.touches && e.touches.length >= 2)) return;
+      const p = P; P = null; cancelAnimationFrame(raf); raf = 0;
+      const z = Math.round(Math.max(min, Math.min(max, p.z0 * p.s)) * 100) / 100;
+      const f = z / p.z0;
+      const sr = sc.getBoundingClientRect(); const top0 = target.getBoundingClientRect().top - sr.top + sc.scrollTop;
+      target.style.transform = ''; target.style.willChange = ''; target.style.transformOrigin = '';
+      if (Math.abs(f - 1) < 0.01) return;
+      S[key] = z; save(); applyPrefs();
+      sc.scrollTop = Math.max(0, top0 + p.oy * f - (p.cy - sr.top));
+    };
+    sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
+  }
 
   /* ---------------- রেন্ডার ---------------- */
   function render(dir) {
@@ -1020,12 +1078,13 @@
     const wrap = document.createElement('div'); wrap.className = el.className;
     while (tmp.firstChild) wrap.appendChild(tmp.firstChild);
     morph(el, wrap);
-    $$('.exp.open .exp-b', el).forEach((x) => { x.style.maxHeight = x.scrollHeight + 'px'; });
+    $$('.exp.open .exp-b', el).forEach((x) => { x.style.maxHeight = 'none'; });
   }
   function applyPrefs() {
     document.body.classList.toggle('dark', !!S.dark);
     document.documentElement.style.setProperty('--fs', S.fs);
     document.documentElement.style.setProperty('--ar', S.ar || 1);
+    document.documentElement.style.setProperty('--chz', S.chz || 1);
     document.body.classList.toggle('hidebn', !!S.hideBn);
   }
 
@@ -1084,8 +1143,7 @@
     },
     'note-save': (d) => { const t = $('#nt').value.trim(); if (!t) { toast('কিছু লিখুন'); return; } (S.notes[d.id] = S.notes[d.id] || []).unshift({ t, ts: Date.now() }); save(); closeSheet(); rerender(); },
     delnote: (d) => { (S.notes[d.id] || []).splice(Number(d.p), 1); if (!S.notes[d.id].length) delete S.notes[d.id]; save(); rerender(); },
-    exp: (d, el) => { const box = el.closest('.exp'); const b = $('.exp-b', box); const open = !box.classList.contains('open'); box.classList.toggle('open', open); b.style.transition = ''; b.style.maxHeight = open ? b.scrollHeight + 'px' : '0'; },
-    hadj: (d) => { S.hAdj = Math.max(-2, Math.min(2, (Number(S.hAdj) || 0) + Number(d.id))); save(); rerender(); },
+    exp: (d, el) => { const box = el.closest('.exp'); const b = $('.exp-b', box); const open = !box.classList.contains('open'); box.classList.toggle('open', open); b.style.transition = ''; slide(b, open); },
     fs: (d) => { S.fs = Math.max(0.85, Math.min(1.35, Math.round((S.fs + Number(d.id) * 0.05) * 100) / 100)); save(); applyPrefs(); rerender(); $$('[data-fsval]').forEach((x) => { x.textContent = bn(Math.round(S.fs * 100)) + '%'; }); },
     dark: (d, el) => { S.dark = !S.dark; save(); applyPrefs(); rerender(); Bridge.setTheme(S.dark); const sw = el && el.closest('.sheet') && $('.switch', el); if (sw) sw.classList.toggle('on', S.dark); },
     'role-sheet': () => openSheet(`<h3>আপনার পরিচয় বদলান</h3><div class="roles" style="margin:0">${C.roles.map((r) => `<button class="role ${S.role === r.key ? 'on' : ''}" data-act="set-role" data-id="${r.key}"><div class="ic">${ic(r.icon)}</div><b>${r.name}</b><span>${r.desc}</span></button>`).join('')}</div>`),

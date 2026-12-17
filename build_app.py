@@ -200,6 +200,18 @@ def fetch_quran():
         print(f"কুরআনের লেখা: {bn(len(out['s']))}টি সূরা, {bn(len(out['a']))}টি বিষয়ভিত্তিক আয়াত ✓ ({os.path.getsize(path) // 1024} KB)")
 
 
+def fetch_intro_phone():
+    """পরিচিতির ১৫ অধ্যায় ফোন থেকে নামাই (bjilibrary ফোনে VPN দিয়ে খোলে)"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fetch_extras", os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "fetch_extras.py"))
+    fx = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fx)
+    print("পরিচিতির অধ্যায় দেখা হচ্ছে…")
+    if not fx.fetch_intro():
+        print("   → bjilibrary.com খুলতে VPN চালু করে আবার এই কমান্ড দিন।")
+        print("   (না দিলেও অ্যাপ বানানো হবে, তখন অধ্যায়ে চাপলে পুরো বই খুলবে)")
+
+
 def run(cmd, token=None, check=True):
     p = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
     out = (p.stdout + p.stderr)
@@ -280,6 +292,7 @@ def main():
     print("=" * 50 + "\n")
     copy_data()
     fetch_quran()
+    fetch_intro_phone()
     token, s = get_token()
     push(token)
     wait_build(s)

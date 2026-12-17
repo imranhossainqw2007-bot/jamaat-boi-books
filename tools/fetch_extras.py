@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GitHub-এ APK বানানোর সময় চলে: অ্যাপের ভেতরে রাখার জন্য তিনটা জিনিস নামায়
 1) কুরআনের আরবি ফন্ট (আমিরি কুরআন)
-2) আয়াতের সংক্ষিপ্ত ব্যাখ্যা (আল-মুখতাসার, বাংলা)
+2) আয়াতের ব্যাখ্যা (তাফসীরে আবু বকর যাকারিয়া, বাদশাহ ফাহাদ কুরআন মুদ্রণ কমপ্লেক্স)
 3) bjilibrary.com-এর "সংক্ষিপ্ত পরিচিতি"-র ১৫টি অধ্যায়ের লেখা
 কোনোটা না পেলে APK বানানো থামে না — অ্যাপ তখন বিকল্প পথে চলে।
 """
@@ -22,8 +22,8 @@ FONT_URLS = [
     "https://unpkg.com/@fontsource/amiri-quran/files/amiri-quran-arabic-400-normal.woff2",
 ]
 TAFSIR_URLS = [
-    "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/bengali-mokhtasar/{n}.json",
-    "https://raw.githubusercontent.com/spa5k/tafsir_api/main/tafsir/bengali-mokhtasar/{n}.json",
+    "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/bn-tafsir-abu-bakr-zakaria/{n}.json",
+    "https://raw.githubusercontent.com/spa5k/tafsir_api/main/tafsir/bn-tafsir-abu-bakr-zakaria/{n}.json",
 ]
 INTRO_URL = "https://bjilibrary.com/introduction"
 CHAPTERS = [
@@ -70,6 +70,32 @@ def fetch_font():
 
 
 # ---------------- ২) ব্যাখ্যা ----------------
+# পুরোনো বিজয় ফন্ট থেকে আসা ভুল অক্ষর (যেমন "ত্রæটি" → "ত্রুটি")
+BIJOY_FIX = {"æ": "ু", "Æ": "ু", "¨": "্য", "©": "র্"}
+ODD = re.compile(r"[A-Za-z\u00C0-\u024F©®¨]")
+ODD_LOG = []
+
+
+def tafsir_text(raw):
+    """যাকারিয়া তাফসিরে প্রথমে আয়াতের অনুবাদ, তারপর [১] [২] দিয়ে ব্যাখ্যা থাকে — শুধু ব্যাখ্যাটুকু রাখি"""
+    raw = raw.replace("\r", "")
+    parts = re.split(r"\n\s*\n", raw, maxsplit=1)
+    if len(parts) < 2:
+        return ""
+    body = parts[1].strip()
+    for k, v in BIJOY_FIX.items():
+        body = body.replace(k, v)
+    paras = [re.sub(r"[ \t]+", " ", x).strip() for x in re.split(r"\n+", body)]
+    paras = [x for x in paras if x]
+    marks = [x for x in paras if re.match(r"^\[[০-৯0-9]+\]", x)]
+    if len(marks) == 1:  # একটাই ব্যাখ্যা হলে [১] চিহ্ন দরকার নেই
+        paras = [re.sub(r"^\[[০-৯0-9]+\]\s*", "", x) for x in paras]
+    out = "\n\n".join(paras)
+    for m in ODD.finditer(out):
+        a = max(0, m.start() - 12)
+        ODD_LOG.append(out[a:m.end() + 12])
+    return out
+
 def fetch_tafsir():
     qpath = os.path.join(WWW, "data", "quran.json")
     try:
@@ -102,14 +128,12 @@ def fetch_tafsir():
             try:
                 if int(r.get("surah")) != s:
                     continue
-                t = re.sub(r"^\s*[০-৯0-9]+\s*[.।]\s*", "", str(r.get("text") or "")).strip()
+                t = tafsir_text(str(r.get("text") or ""))
                 if t:
                     by[int(r.get("ayah"))] = t
             except (TypeError, ValueError):
                 continue
         got = {str(a): by[a] for a in sorted(need[s]) if a in by}
-        if len(got) < len(need[s]):
-            bad.append(s)
         if got:
             out[str(s)] = got
     if not out:
@@ -118,7 +142,9 @@ def fetch_tafsir():
     with open(os.path.join(WWW, "data", "tafsir.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     n = sum(len(v) for v in out.values())
-    print(f"✓ আয়াতের ব্যাখ্যা: {n}টি আয়াত" + (f" (অসম্পূর্ণ সূরা: {bad})" if bad else ""))
+    print(f"✓ আয়াতের ব্যাখ্যা: {n}টি আয়াতে" + (f" (পাওয়া যায়নি: সূরা {bad})" if bad else ""))
+    if ODD_LOG:
+        print(f"  বানান সন্দেহ {len(ODD_LOG)} জায়গায়, যেমন: " + " | ".join(ODD_LOG[:5]))
     return True
 
 
@@ -219,9 +245,22 @@ def parse_intro(html):
     return chapters
 
 
-def fetch_intro():
+def intro_ok(path):
     try:
-        html = get(INTRO_URL).decode("utf-8", "replace")
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        ch = d.get("chapters") or []
+        return len(ch) >= 15 and all(c.get("b") for c in ch)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def fetch_intro():
+    if intro_ok(os.path.join(WWW, "data", "intro.json")):
+        print("✓ পরিচিতির অধ্যায় আগেই আছে")
+        return True
+    try:
+        html = get(INTRO_URL, tries=2, timeout=20).decode("utf-8", "replace")
     except Exception as e:  # noqa: BLE001
         print(f"⚠ পরিচিতির পাতা খোলা যায়নি ({e}) — অধ্যায়ে চাপলে পুরো বই খুলবে")
         return False
