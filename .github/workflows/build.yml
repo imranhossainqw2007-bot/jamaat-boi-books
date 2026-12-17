@@ -37,6 +37,11 @@ jobs:
           test -s app/src/main/assets/www/data/catalog.json || { echo "::error::catalog.json নেই"; exit 1; }
           echo "covers: $(ls app/src/main/assets/www/covers | wc -l)"
 
+      - name: Arabic font, tafsir and intro chapters
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python3 tools/fetch_extras.py
+
       - name: Build
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

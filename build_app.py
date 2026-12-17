@@ -143,12 +143,16 @@ def fetch_quran():
     import re
     path = os.path.join(WWW, "data", "quran.json")
     with open(os.path.join(WWW, "js", "content.js"), encoding="utf-8") as f:
-        refs = [tuple(map(int, m)) for m in re.findall(r"\['[^']*',\s*(\d+),\s*(\d+),\s*(\d+)\]", f.read())]
+        src = f.read()
+    refs = [tuple(map(int, m)) for m in re.findall(r"\['[^']*',\s*(\d+),\s*(\d+),\s*(\d+)\]", src)]
+    counts = {int(a): int(b) for a, b in re.findall(r"\[(\d+),\s*'[^']*',\s*(\d+)\]", src)}
     full = list(range(78, 115))
     try:
         with open(path, encoding="utf-8") as f:
             old = json.load(f)
-        if all(str(n) in old.get("s", {}) for n in full) and all(f"{s}:{a}" in old.get("a", {}) for s, a, b in refs):
+        ok_s = all(len(old.get("s", {}).get(str(n), [])) == counts.get(n, -1) for n in full)
+        ok_a = all(f"{s}:{n}" in old.get("a", {}) for s, a, b in refs for n in range(a, b + 1))
+        if ok_s and ok_a:
             print("কুরআনের লেখা: আগেই আছে ✓")
             return
     except (OSError, ValueError):
